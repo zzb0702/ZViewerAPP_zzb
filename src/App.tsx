@@ -1,3 +1,4 @@
+import { combineAbortSignals, createTimeoutSignal, throwIfAborted } from './platform/abortSignal'
 import { applyServerPolicy, selectServer, connectionUrl, readServerPolicy, saveServerPolicy, revokeServerConnection } from './platform/serverConnection'
 import { FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -95,8 +96,15 @@ function readSession(): Session | null {
   }
 }
 
+function isFetchNetworkError(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false
+  const message = error.message.trim()
+  if (!message) return true
+  return /failed to fetch|load failed|network\s*error|network request failed|fetch failed|本地服务器连接通道不可用/i.test(message)
+}
+
 function statusMessage(error: unknown): string {
-  if (error instanceof TypeError) return '无法连接服务器，请检查地址、网络或跨域设置'
+  if (isFetchNetworkError(error)) return '无法连接服务器，请检查地址、网络或跨域设置'
   if (error instanceof Error) return error.message
   return '发生未知错误'
 }
@@ -399,7 +407,7 @@ export default function App() {
         bindingCandidate = false
       }
       const normalizedServer = selectedAddress || await selectServer(serverUrl, addressMode, allowUntrusted, attempt.signal)
-      attempt.signal.throwIfAborted()
+      throwIfAborted(attempt.signal)
       if (selectedAddress !== normalizedServer) { setSelectedAddress(normalizedServer); return }
       setSelectedAddress(normalizedServer)
       saveServerPolicy(normalizedServer, allowUntrusted && normalizedServer.startsWith('https:'))
@@ -429,7 +437,7 @@ export default function App() {
         body: mode === 'guest' ? '{}' : JSON.stringify({ username: username.trim(), password }),
         // 带密码的请求不跟随重定向：307/308 会把请求体原样转发到 Location 指向的其他服务器。
         redirect: mode === 'guest' ? 'follow' : 'error',
-        signal: AbortSignal.any([attempt.signal, AbortSignal.timeout(15000)]),
+        signal: combineAbortSignals([attempt.signal, createTimeoutSignal(15000)]),
       })
       if (candidate && transportUrl !== loginUrl && response.status === 502) {
         // 安卓通道返回固定错误正文，鸿蒙通道返回空正文。
@@ -437,13 +445,13 @@ export default function App() {
         if (!body || body === '服务器连接失败') throw new TypeError('本地服务器连接通道不可用')
       }
       const data = (await response.json().catch(() => ({}))) as AuthResponse
-      attempt.signal.throwIfAborted()
+      throwIfAborted(attempt.signal)
       fetchingCandidate = false
       if (!response.ok || !data.success || !data.user || !data.accessToken) {
         throw new Error(data.message || `登录失败 (${response.status})`)
       }
 
-      attempt.signal.throwIfAborted()
+      throwIfAborted(attempt.signal)
       const nextSession: Session = {
         serverUrl: normalizedServer,
         accessToken: data.accessToken,
@@ -474,7 +482,7 @@ export default function App() {
       await Promise.all([loadRooms(nextSession), loadPublicSettings(nextSession)])
     } catch (requestError) {
       if (!attempt.signal.aborted && (bindingCandidate || (fetchingCandidate &&
-          (requestError instanceof TypeError || (requestError instanceof Error && requestError.name === 'TimeoutError'))))) {
+          (isFetchNetworkError(requestError) || (requestError instanceof Error && requestError.name === 'TimeoutError'))))) {
         setSelectedAddress('')
         setSelectedCandidateId(null)
         setError('无法连接已保存的服务器地址，请重新检测')

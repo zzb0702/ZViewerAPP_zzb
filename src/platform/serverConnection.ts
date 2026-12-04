@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { combineAbortSignals, createTimeoutSignal, throwIfAborted } from './abortSignal'
 import { getHarmonyBridge, getRuntimePlatform } from './runtime'
 import { bindConnectionTransport, clearConnectionTransport, connectionUrl } from './connectionTransport'
 import { normalizeServerUrl, serverCandidates, type ServerAddressMode } from '../mobile/serverUrl'
@@ -40,13 +41,19 @@ async function probe(url: string, signal: AbortSignal): Promise<ServerProbe> {
   // Credential-free browser request also verifies the actual packaged web network path.
   try {
     response = await fetch(transportEndpoint, {
-      credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
+      credentials: 'omit', redirect: 'error', cache: 'no-store', signal: combineAbortSignals([signal, createTimeoutSignal(6000)]),
     })
   } catch (error) {
-    signal.throwIfAborted()
+    throwIfAborted(signal)
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw new Error('连接超时')
+    }
     const diagnostic = await probeNative(url, signal)
-    if (diagnostic) return diagnostic
-    throw new Error(error instanceof Error && error.name === 'TimeoutError' ? '连接超时' : '无法连接；请检查 TLS 证书、网络或跨域设置')
+    if (diagnostic && !diagnostic.ok) return diagnostic
+    if (diagnostic?.ok) {
+      throw new Error('本地服务器连接通道不可用，请检查网络或代理设置')
+    }
+    throw new Error('无法连接；请检查 TLS 证书、网络或跨域设置')
   }
   // The certificate-exception tunnel emits 502 when TLS meets a plain HTTP
   // port. Diagnose the original endpoint before treating that as a server
@@ -60,21 +67,21 @@ async function probe(url: string, signal: AbortSignal): Promise<ServerProbe> {
     (typeof data.settings.roomCreationMode === 'string' || typeof data.settings.registrationMode === 'string'), code: 'response', status: response.status }
 }
 async function probeNative(url: string, signal: AbortSignal): Promise<ServerProbe | null> {
-  signal.throwIfAborted()
+  throwIfAborted(signal)
   const platform = getRuntimePlatform()
   const result = platform === 'android' ? await native.probe({ url })
     : platform === 'harmony' ? await getHarmonyBridge()!.probeServerConnection!({ url }) : null
-  signal.throwIfAborted()
+  throwIfAborted(signal)
   return result
 }
 export async function selectServer(raw: string, mode: ServerAddressMode, allow: boolean, signal: AbortSignal): Promise<string> {
   const candidates = serverCandidates(raw, mode)
   for (const url of candidates) {
-    signal.throwIfAborted()
+    throwIfAborted(signal)
     await applyServerPolicy(url, allow && url.startsWith('https:'))
-    signal.throwIfAborted()
+    throwIfAborted(signal)
     const result = await probe(url, signal)
-    signal.throwIfAborted()
+    throwIfAborted(signal)
     if (result.ok) return url
     if (result.code.startsWith('certificate')) throw new Error('HTTPS 证书验证失败；可为此服务器启用不受信任证书连接')
     if (!['tls_unavailable', 'port_unavailable'].includes(result.code)) {

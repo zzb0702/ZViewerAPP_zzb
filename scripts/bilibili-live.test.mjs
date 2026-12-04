@@ -7,7 +7,7 @@ import { parse } from '@babel/parser'
 import { extractLiveRoomId, mapBilibiliLiveSource } from '../src/upstream/modules/bilibili/live.ts'
 
 async function load(file, mocks = {}) {
-  mocks = { subscribeEmbeddedProxy: () => () => {}, ...mocks }
+  mocks = { subscribeEmbeddedProxy: () => () => {}, createTimeoutSignal: ms => AbortSignal.timeout(ms), ...mocks }
   const context = createContext({ URL, URLSearchParams, Response, DOMException, AbortController, AbortSignal, fetch: mocks.__fetch ?? fetch, setTimeout, clearTimeout, console })
   const sourceUrl = file.startsWith('../')
     ? new URL(file, import.meta.url)

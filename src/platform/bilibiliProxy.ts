@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import { useSyncExternalStore } from 'react'
+import { combineAbortSignals, throwIfAborted } from './abortSignal'
 import type { BilibiliHostMedia, BilibiliProxyStatus, BilibiliQrSession } from './contracts'
 import { getHarmonyBridge, getRuntimePlatform } from './runtime'
 import { buildCliProxyUrl } from './bilibiliMediaUrl'
@@ -65,7 +66,7 @@ export async function hostMediaReachable(urls: string[], signal?: AbortSignal) {
   const { proxyUrl } = getEmbeddedProxyStatus()
   const probe = new AbortController()
   const timeout = setTimeout(() => probe.abort(), 5000)
-  const requestSignal = signal ? AbortSignal.any([signal, probe.signal]) : probe.signal
+  const requestSignal = signal ? combineAbortSignals([signal, probe.signal]) : probe.signal
   try {
     await Promise.all(urls.map(async url => {
       const res = await fetch(buildCliProxyUrl(proxyUrl, url), {
@@ -77,7 +78,7 @@ export async function hostMediaReachable(urls: string[], signal?: AbortSignal) {
     }))
     return true
   } catch {
-    signal?.throwIfAborted()
+    throwIfAborted(signal)
     return false
   } finally {
     clearTimeout(timeout)

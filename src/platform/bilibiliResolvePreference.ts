@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { useCliAgentStore } from '@/store/cliAgentStore'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
+import { createTimeoutSignal } from './abortSignal'
 import { getEmbeddedProxyStatus, isEmbeddedBilibiliHost } from './bilibiliProxy'
 
 export type BilibiliResolveSource = 'host' | 'local'
@@ -82,7 +83,7 @@ export async function getBilibiliLiveProxyUrl(streamUrl: string): Promise<string
 
   try {
     const response = await fetch(`${proxyUrl}/authorize-live?url=${encodeURIComponent(streamUrl)}`, {
-      signal: AbortSignal.timeout(5000),
+      signal: createTimeoutSignal(5000),
     })
     if (!response.ok || getEmbeddedProxyStatus().sessionVersion !== sessionVersion) return null
     return buildBilibiliLiveProxyUrl(streamUrl, proxyUrl)

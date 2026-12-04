@@ -43,6 +43,9 @@ async function appHost(storedSession, options = {}) {
     getAccessToken: () => tokens, getRefreshToken: () => 'fixture-refresh',
     saveAuthTokens: value => { tokens = value }, clearAuthTokens: () => { tokens = '' },
     isGlobalAppearanceRuntime: () => false, useScreenShareCapabilities: () => ({}),
+    combineAbortSignals: signals => AbortSignal.any(signals.filter(Boolean)),
+    createTimeoutSignal: ms => AbortSignal.timeout(ms),
+    throwIfAborted: signal => { signal?.throwIfAborted() },
     apiFetch: async url => Response.json(url.endsWith('/api/rooms') ? { success: true, rooms: [] } : { success: true, user: fixtureUser }),
   }
   function holder(initial) {

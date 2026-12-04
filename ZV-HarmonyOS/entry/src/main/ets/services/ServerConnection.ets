@@ -74,7 +74,10 @@ class ConnectionTunnel {
   private fail(): void {
     if (this.closed) return;
     if (this.responseReady) { this.endRemote(); return; }
-    this.local.send({ data: 'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' })
+    const cors = this.origin !== ''
+      ? `Access-Control-Allow-Origin: ${LOCAL_ORIGIN}\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n`
+      : '';
+    this.local.send({ data: `HTTP/1.1 502 Bad Gateway\r\n${cors}Content-Length: 0\r\nConnection: close\r\n\r\n` })
       .then(() => this.close()).catch(() => this.close());
   }
   private endRemote(): void {
